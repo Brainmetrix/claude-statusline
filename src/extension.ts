@@ -527,6 +527,7 @@ function buildStatusText(data: StatusData, cfg: vscode.WorkspaceConfiguration): 
 function buildTooltip(data: StatusData): vscode.MarkdownString {
   const md = new vscode.MarkdownString();
   md.isTrusted = true;
+  md.supportThemeIcons = true;
   md.appendMarkdown(`## $(sparkle) Claude Statusline\n\n`);
   md.appendMarkdown(`| | |\n|---|---|\n`);
   md.appendMarkdown(`| **Model** | \`${data.model}\` |\n`);
