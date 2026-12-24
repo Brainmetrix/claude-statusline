@@ -267,8 +267,7 @@ async function fetchOAuthUsage(): Promise<OAuthUsage | null> {
     return apiUsageCache.data;
   }
   try {
-    if (!fs.existsSync(CREDENTIALS_PATH)) { return null; }
-    const creds = JSON.parse(fs.readFileSync(CREDENTIALS_PATH, 'utf8'));
+    const creds = readClaudeCredentials();
     const token = creds?.claudeAiOauth?.accessToken;
     if (!token) { return null; }
 
@@ -294,10 +293,43 @@ async function fetchOAuthUsage(): Promise<OAuthUsage | null> {
 
 // ─── Credentials ─────────────────────────────────────────────────────────────
 
+// macOS keeps the OAuth token in the login Keychain, not on disk, so
+// ~/.claude/.credentials.json never exists there. Read the Keychain first on
+// darwin and fall back to the file everywhere (and on any Keychain failure,
+// e.g. the user denies access — degrade to the previous behaviour).
+// Cached for 60s: refresh runs every few seconds and spawning `security`
+// (or re-reading the file) on each tick is wasteful; the token still gets
+// re-read often enough to follow rotation.
+let credentialsCache: { data: any; ts: number } | null = null;
+const CREDENTIALS_CACHE_SECS = 60;
+
+function readClaudeCredentials(): any {
+  if (credentialsCache && (Date.now() / 1000 - credentialsCache.ts) < CREDENTIALS_CACHE_SECS) {
+    return credentialsCache.data;
+  }
+  let creds: any = null;
+  if (process.platform === 'darwin') {
+    try {
+      const raw = cp.execFileSync('security',
+        ['find-generic-password', '-s', 'Claude Code-credentials', '-w'],
+        { encoding: 'utf8', timeout: 5000 });
+      if (raw) { creds = JSON.parse(raw); }
+    } catch { /* fall through to the file */ }
+  }
+  if (!creds) {
+    try {
+      if (fs.existsSync(CREDENTIALS_PATH)) {
+        creds = JSON.parse(fs.readFileSync(CREDENTIALS_PATH, 'utf8'));
+      }
+    } catch { /* ignore */ }
+  }
+  credentialsCache = { data: creds, ts: Date.now() / 1000 };
+  return creds;
+}
+
 function readSubscriptionType(): string {
   try {
-    if (!fs.existsSync(CREDENTIALS_PATH)) { return ''; }
-    const creds = JSON.parse(fs.readFileSync(CREDENTIALS_PATH, 'utf8'));
+    const creds = readClaudeCredentials();
     return creds?.claudeAiOauth?.subscriptionType ?? '';
   } catch { return ''; }
 }
